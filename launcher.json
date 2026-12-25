@@ -1,0 +1,13 @@
+{
+  "signup": "https://terminus-realm.web.app/",
+  "website": "",
+  "server": { "host": "185.122.164.13", "loginPort": 3724, "worldPort": 8085 },
+  "news": [
+    {
+      "title": "Terminus is open for testing",
+      "text": "Create your account, choose your game folder and press Play. The Hardcore, Survival and Ironman modes are still being built."
+    }
+  ],
+  "launcher": { "version": "0.0.0", "url": "", "sha256": "", "size": 0 },
+  "files": []
+}
