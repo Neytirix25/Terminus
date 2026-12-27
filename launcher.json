@@ -1,5 +1,5 @@
 {
-  "signup": "https://terminus-realm.web.app/",
+  "signup": "https://terminus-realm.web.app/account/",
   "website": "",
   "server": {
     "host": "185.122.164.13",
@@ -18,5 +18,7 @@
     "sha256": "517dd8e855746956b4236e3a69c753dc605dab3894b6bcd3fa6da5835726ed9e",
     "size": 1336320
   },
-  "files": []
+  "files": [],
+  "updates": "http://185.122.164.13:8090",
+  "key": "<RSAKeyValue><Modulus>u92mZet5dCLTRBUjbEbv9uCKviT2KadBTcOVlqbWJ8eTHGs8QqDFrOgs4uZ4XFdb5OWzJC3sUTd8OcpMA8yV2X6QMLlbPtL+esZngjzdQ+Ho643KZzvbAApmjRQmGpZmnbM3Zt8S7SmlN1Xs5UPOhdl3FjMqKfQRKQIjP7ir7ghAS8HJrYgNsbcNOpTXaLZ68y0dAvTXjbyo7D+DPYbeSGn1FdhTR9k6rUXcZcGYd/BS54j7WR9ls4aghOEuRi2UFN7s3dmPHHihRTh49jkSWbj3NRLsKtGQLniWL3t4oyl0okDIg6iXc1TKl0nIAmbvab47KOTXrXCtqXZUWPAwRQUgsAHKja1DL6siks/cveV0tWShflKrF62/w1c8Z8AEi6JGiKl2WSLYbp5glg7IKocKdOgq0BVgPjiRLGYAlY+oN1skv4IRrMwIgibiRiN+JEzH0wqvWRrC7AiTyn3cp29Le2PRHGM6NMrMaepAY75wHm1s7+5CmHzmQxYuoMHd</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>"
 }

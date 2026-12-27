@@ -68,9 +68,28 @@
     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="42,206,0,0" MaxWidth="430">
       <TextBlock x:Name="NewsTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"><TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></TextBlock.Effect></TextBlock>
       <TextBlock x:Name="NewsText" TextWrapping="Wrap" MaxHeight="96" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"><TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></TextBlock.Effect></TextBlock>
+      <TextBlock x:Name="NotesTitle" FontSize="16" FontWeight="SemiBold" Margin="0,14,0,0"><TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></TextBlock.Effect></TextBlock>
+      <ScrollViewer MaxHeight="110" Margin="0,4,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer.Resources>
+          <Style TargetType="ScrollBar">
+            <Setter Property="MinWidth" Value="6"/><Setter Property="Width" Value="6"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                  <Track x:Name="PART_Track" IsDirectionReversed="True">
+                    <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#88A9D3EC" CornerRadius="3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                  </Track>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ScrollViewer.Resources>
+        <TextBlock x:Name="NotesText" TextWrapping="Wrap"><TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></TextBlock.Effect></TextBlock>
+      </ScrollViewer>
     </StackPanel>
     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="40,0,0,34">
       <TextBlock x:Name="Message" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" Margin="0,0,0,12" Foreground="#FFD9A0"/>
+      <ProgressBar x:Name="Bar" Height="6" Width="620" Maximum="1000" HorizontalAlignment="Left" Margin="0,0,0,12" Visibility="Collapsed" Background="#55000000" Foreground="#A9D3EC" BorderThickness="0"/>
       <StackPanel Orientation="Horizontal">
         <Button x:Name="Play" Content="Play" Width="230" Height="72" Style="{StaticResource Play}" IsDefault="True"/>
         <StackPanel VerticalAlignment="Center" Margin="26,0,0,0">
@@ -83,6 +102,7 @@
           <StackPanel Orientation="Horizontal">
             <Button x:Name="Join" Content="Create account" Style="{StaticResource Flat}" Background="#55A9D3EC" Margin="0,0,8,0"/>
             <Button x:Name="Change" Content="Change game folder" Style="{StaticResource Flat}" Background="#33A9D3EC" Margin="0,0,12,0"/>
+            <Button x:Name="Undo" Content="Undo last update" Style="{StaticResource Flat}" Background="#33A9D3EC" Margin="0,0,12,0" Visibility="Collapsed"/>
             <TextBlock x:Name="Folder" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" Foreground="#B7CBD9"/>
           </StackPanel>
         </StackPanel>

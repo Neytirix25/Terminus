@@ -1,7 +1,9 @@
 """Publishes the launcher and whatever launcher.json says.
 
-  python publish.py            only news / server / files changed: commits and pushes launcher.json
+  python publish.py            news or server changed: commits and pushes launcher.json
   python publish.py --launcher also builds Terminus.exe and releases it as the version in Launcher.cs
+
+Game patches and addons need nothing here: put them in C:\\Terminus\\updates\\files on the VPS.
 
 Uses the GitHub login git already has on this PC. It is never printed or saved.
 """
@@ -38,6 +40,11 @@ def push(message):
     git("push", "-u", "origin", "main")
 
 
+def save(feed):
+    with open(os.path.join(HERE, "launcher.json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(feed, indent=2) + "\n")
+
+
 def main():
     if not api("GET", "/repos/" + REPO):
         api("POST", "/user/repos", {"name": REPO.split("/")[1], "description": "Launcher for Terminus, a 3.3.5a realm", "homepage": "https://terminus-realm.web.app/", "private": False, "has_wiki": False, "has_projects": False})
@@ -48,7 +55,8 @@ def main():
         git("config", "user.name", me["login"])
         git("config", "user.email", "%d+%s@users.noreply.github.com" % (me["id"], me["login"]))   # keeps the real address private
         git("remote", "add", "origin", "https://github.com/%s.git" % REPO)
-    json.load(open(os.path.join(HERE, "launcher.json"), encoding="utf-8"))      # a broken file must not go out
+    with open(os.path.join(HERE, "launcher.json"), encoding="utf-8") as f:
+        feed = json.load(f)      # a broken file must not go out
     if "--launcher" in sys.argv:
         version = re.search(r'AssemblyVersion\("(\d+\.\d+\.\d+)\.0"\)', open(os.path.join(HERE, "Launcher.cs"), encoding="utf-8").read()).group(1)
         tag = "v" + version
@@ -62,10 +70,9 @@ def main():
         api("POST", rel["upload_url"].split("{")[0] + "?name=Terminus.exe", data=exe)
         api("PATCH", "/repos/%s/releases/%d" % (REPO, rel["id"]), {"draft": False, "make_latest": "true"})
         # announced only now that the file is there
-        path = os.path.join(HERE, "launcher.json")
-        feed = json.load(open(path, encoding="utf-8"))
         feed["launcher"] = {"version": version + ".0", "url": "https://github.com/%s/releases/download/%s/Terminus.exe" % (REPO, tag), "sha256": hashlib.sha256(exe).hexdigest(), "size": len(exe)}
-        open(path, "w", encoding="utf-8", newline="\n").write(json.dumps(feed, indent=2) + "\n")
+        feed["website"] = "https://terminus-realm.web.app/"
+        save(feed)
         push("Announce launcher " + version)
         print("released", tag)
     else:

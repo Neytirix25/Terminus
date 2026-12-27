@@ -19,7 +19,13 @@ Every time it opens, the launcher reads `launcher.json` from this repo:
 | `news` | The first item is shown in the launcher. |
 | `server` | Where the game connects. |
 | `launcher` | The newest launcher. An older one updates itself. |
-| `files` | Terminus's own game files, each with its `path`, `url`, `size` and `sha256`. Only game data and addons are accepted, and only from this repo. |
+| `updates`, `key` | The server folder with the game files, and the public key its file list must be signed with. |
+
+## Game files
+
+The launcher puts every file from the folder on the server in the same place in the game folder: new and changed files are downloaded and checked against their SHA-256, and files taken out of the folder are taken out of the game. Play starts `Wow.exe`. A `notes.txt` in the folder is shown as the patch notes.
+
+Replaced files are kept in `Terminus-backup` in the game folder. "Undo last update" puts them back.
 
 To build it, run `build.ps1` on Windows.
 
