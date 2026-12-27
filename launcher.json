@@ -1,6 +1,6 @@
 {
   "signup": "https://terminus-realm.web.app/account/",
-  "website": "",
+  "website": "https://terminus-realm.web.app/",
   "server": {
     "host": "185.122.164.13",
     "loginPort": 3724,
@@ -13,10 +13,10 @@
     }
   ],
   "launcher": {
-    "version": "0.2.0.0",
-    "url": "https://github.com/Neytirix25/Terminus/releases/download/v0.2.0/Terminus.exe",
-    "sha256": "517dd8e855746956b4236e3a69c753dc605dab3894b6bcd3fa6da5835726ed9e",
-    "size": 1336320
+    "version": "0.3.0.0",
+    "url": "https://github.com/Neytirix25/Terminus/releases/download/v0.3.0/Terminus.exe",
+    "sha256": "74c82d909a468d365573451e7cd72685880bc6c42bdda7bf10086d9492e4dfa4",
+    "size": 1353216
   },
   "files": [],
   "updates": "http://185.122.164.13:8090",
