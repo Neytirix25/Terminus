@@ -22,7 +22,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("Terminus launcher")]
 [assembly: AssemblyProduct("Terminus")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 namespace Terminus
 {
@@ -31,13 +31,33 @@ namespace Terminus
     {
         public const int Build = 12340;
 
+        // The game always lives in \Games\Terminus: on the drive that already has it, else on the Windows drive, else, when that has no room, on the emptiest one.
+        public static string Home(IList<KeyValuePair<string, long>> drives)
+        {
+            string best = null; long room = 0;
+            foreach (var d in drives) if (Directory.Exists(Path.Combine(d.Key, @"Games\Terminus"))) return Path.Combine(d.Key, @"Games\Terminus");
+            foreach (var d in drives) { if (d.Value > room) { best = d.Key; room = d.Value; } if (room >= Room) break; }
+            return Path.Combine(best ?? @"C:\", @"Games\Terminus");
+        }
+        public const long Room = 50000000000;
+
+        public static string Home()
+        {
+#if TEST
+            return Environment.GetEnvironmentVariable("TERMINUS_HOME");
+#else
+            string windows = Path.GetPathRoot(Environment.SystemDirectory); var all = new List<KeyValuePair<string, long>>();
+            foreach (DriveInfo d in DriveInfo.GetDrives()) try { if (d.DriveType == DriveType.Fixed && d.IsReady) all.Insert(d.Name.Equals(windows, StringComparison.OrdinalIgnoreCase) ? 0 : all.Count, new KeyValuePair<string, long>(d.Name, d.AvailableFreeSpace)); } catch (Exception) { /* unplugged */ }
+            return Home(all);
+#endif
+        }
+
         // Null when the folder holds a usable client, otherwise what is wrong with it.
         public static string Problem(string folder)
         {
-            if (string.IsNullOrEmpty(folder)) return "Choose your game folder first.";
             string exe = Path.Combine(folder, "Wow.exe");
-            if (!File.Exists(exe)) return "There is no Wow.exe in that folder.";
-            if (FileVersionInfo.GetVersionInfo(exe).FilePrivatePart != Build) return "That game is not version 3.3.5a (build 12340).";
+            if (!File.Exists(exe)) return "The game is not installed yet.";
+            if (FileVersionInfo.GetVersionInfo(exe).FilePrivatePart != Build) return "The Wow.exe in " + folder + " is not version 3.3.5a (build 12340).";
             if (Languages(folder).Count == 0) return "The game's Data folder is incomplete.";
             return null;
         }
@@ -89,60 +109,6 @@ namespace Terminus
     }
 
     // Simple "Name=value" files.
-    // Looks for the player's own 3.3.5a game, so that nobody has to know where it is. Only reads folder names.
-    public static class Finder
-    {
-        static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Windows", "ProgramData", "Recovery", "node_modules", "Terminus-backup", "WindowsApps", "WinSxS", "AppData", "Interface", "WTF", "Cache" };
-
-        // The likely places first, then every built-in drive.
-        public static List<string> Roots()
-        {
-            var r = new List<string>();
-            foreach (string key in new[] { @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft", @"HKEY_LOCAL_MACHINE\SOFTWARE\Blizzard Entertainment\World of Warcraft" })
-                try { r.Add(Microsoft.Win32.Registry.GetValue(key, "InstallPath", null) as string); } catch (Exception) { /* not there */ }
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            r.Add(Path.Combine(home, "Downloads")); r.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)); r.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-            foreach (DriveInfo d in DriveInfo.GetDrives()) try { if (d.DriveType == DriveType.Fixed && d.IsReady) r.Add(d.RootDirectory.FullName); } catch (Exception) { /* unplugged */ }
-            return r;
-        }
-
-        // Nearest folders first, five levels deep, and never longer than the time given.
-        public static List<string> Games(IEnumerable<string> roots, int seconds)
-        {
-            var found = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var clock = Stopwatch.StartNew();
-            foreach (string root in roots)
-            {
-                if (string.IsNullOrEmpty(root)) continue;
-                var level = new List<string> { root };
-                for (int depth = 0; depth <= 5 && level.Count > 0; depth++)
-                {
-                    var next = new List<string>();
-                    foreach (string dir in level)
-                    {
-                        if (clock.Elapsed.TotalSeconds > seconds) return found;
-                        try
-                        {
-                            if (!seen.Add(Path.GetFullPath(dir).TrimEnd('\\'))) continue;
-                            if (Game.Problem(dir) == null) { found.Add(Path.GetFullPath(dir)); continue; }
-                            foreach (DirectoryInfo sub in new DirectoryInfo(dir).GetDirectories())
-                                if (!Skip.Contains(sub.Name) && !sub.Name.StartsWith("$") && !sub.Name.StartsWith(".") && (sub.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System)) == 0) next.Add(sub.FullName);
-                        }
-                        catch (Exception) { /* a folder we may not read */ }
-                    }
-                    level = next;
-                }
-            }
-            return found;
-        }
-
-        // A game that already has the Terminus files wins.
-        public static string Best(List<string> games)
-        {
-            foreach (string g in games) if (File.Exists(Path.Combine(g, "Terminus-backup", "files.txt"))) return g;
-            return games.Count > 0 ? games[0] : null;
-        }
-    }
-
     public static class Settings
     {
         public static Dictionary<string, string> Read(string file)
@@ -230,7 +196,7 @@ namespace Terminus
 
         public static string Hash(Stream s)
         {
-            using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
+            using (var h = new SHA256Cng()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
         }
 
         public static bool Same(string file, Download d)
@@ -375,7 +341,15 @@ namespace Terminus
             last.Add(path + "|" + was); Write("last.txt", last);        // after the move: a file that is in use stays unrecorded and is tried again
         }
 
-        public bool CanUndo { get { return Lines("last.txt").Length > 1; } }
+        // The first install is not an update: undoing it would delete the game.
+        public bool CanUndo
+        {
+            get
+            {
+                var last = new List<string>(Lines("last.txt")); if (last.Count < 2) return false; last.RemoveAt(0);
+                return Directory.Exists(Path.Combine(home, "original")) || last.Exists(delegate(string l) { return !l.EndsWith("|"); }) || new List<string>(ours.Keys).Exists(delegate(string p) { return !last.Contains(p + "|"); });
+            }
+        }
         public bool Undone { get { var s = Lines("undone.txt"); return s.Length > 0 && s[0] == id; } }
 
         // Puts back what the last update changed. The same update is not installed again unless the player asks.
@@ -444,7 +418,7 @@ namespace Terminus
             var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "common.MPQ", "common-2.MPQ", "expansion.MPQ", "lichking.MPQ", "patch.MPQ", "patch-2.MPQ", "patch-3.MPQ" };
             foreach (string p in ours.Keys) own.Add(Path.GetFileName(p));
             foreach (var d in files) own.Add(Path.GetFileName(d.path));
-            var more = new List<string>();
+            var more = new List<string>(); if (!Directory.Exists(Path.Combine(game, "Data"))) return "";
             foreach (string f in Directory.GetFiles(Path.Combine(game, "Data"), "*.mpq")) if (!own.Contains(Path.GetFileName(f))) more.Add(Path.GetFileName(f));
             return more.Count == 0 ? "" : "Your game has other patches that may clash with Terminus: " + string.Join(", ", more.ToArray()) + ".";
         }
@@ -453,19 +427,12 @@ namespace Terminus
     public class Launcher
     {
         public readonly Window Window;
-#if TEST
-        readonly string saved = Path.Combine(Environment.GetEnvironmentVariable("TERMINUS_SAVED"), "launcher.ini");
-#else
-        readonly string saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Terminus", "launcher.ini");
-#endif
         readonly string app;
         readonly bool justUpdated;
         string host, website = "", signup = "https://terminus-realm.web.app/account/";
         int loginPort, worldPort;
-        string folder;
+        readonly string folder = Game.Home();
         bool working;
-        bool found;                 // the launcher picked this folder itself: change nothing in it before the player says yes
-        int others;
         Action install;             // set while a big download is waiting for the player's yes
         Feed feed;
         Installer updates;          // the last look at the server's folder
@@ -507,24 +474,18 @@ namespace Terminus
             if (!int.TryParse(Settings.Get(server, "WorldPort", "8085"), out worldPort)) worldPort = 8085;
             website = Settings.Get(server, "Website", "");
 
-            folder = Settings.Get(Settings.Read(saved), "GameFolder", "");
-            if (Game.Problem(folder) != null)
-                foreach (string guess in new[] { appFolder, Settings.Get(server, "GameFolder", "") })
-                    if (Game.Problem(guess) == null) { folder = guess; break; }
-
             ShowLinks();
             Find<Button>("Site").Click += delegate { Open(website); };
             Find<Button>("Join").Click += delegate { Open(signup); };
             Find<Button>("Min").Click += delegate { Window.WindowState = WindowState.Minimized; };
             Find<Button>("Quit").Click += delegate { Window.Close(); };
             Find<Border>("DragBar").MouseLeftButtonDown += delegate { Window.DragMove(); };
-            Find<Button>("Change").Click += delegate { ChooseFolder(); };
             Find<Button>("Play").Click += delegate { Play(); };
             Find<Button>("Undo").Click += delegate { Undo(); };
 
             ShowFolder();
             CheckServers();
-            if (Game.Problem(folder) != null) FindGame(); else Connect();
+            Connect();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             timer.Tick += delegate { CheckServers(); };
             timer.Start();
@@ -543,32 +504,6 @@ namespace Terminus
 
         void Ui(Action a) { Window.Dispatcher.BeginInvoke(a); }
 
-        void FindGame()
-        {
-            Find<Button>("Change").IsEnabled = false; Say("Looking for your World of Warcraft 3.3.5a game");
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                var games = new List<string>();
-                try { games = Finder.Games(Finder.Roots(), 60); } catch (Exception) { /* the player can still choose */ }
-                Ui(delegate
-                {
-                    Find<Button>("Change").IsEnabled = true;
-                    string best = Finder.Best(games);
-                    if (best != null) { folder = best; found = true; others = games.Count - 1; }
-                    ShowFolder();
-                    if (best == null) Say("No World of Warcraft 3.3.5a game was found on this PC. If you have one, choose its folder.");
-                    Connect();
-                });
-            });
-        }
-
-        void Remember()
-        {
-            found = false;
-            try { Directory.CreateDirectory(Path.GetDirectoryName(saved)); File.WriteAllText(saved, "GameFolder=" + folder + "\r\n"); }
-            catch (Exception) { /* the choice still works for this session */ }
-        }
-
         // Reads the repo in the background. Without it the launcher still works with what it knows.
         void Connect()
         {
@@ -580,7 +515,7 @@ namespace Terminus
                     foreach (string old in Directory.GetFiles(app, "Terminus-old*.exe")) try { File.Delete(old); } catch (Exception) { /* still open somewhere */ }
                     f = Feed.Get(Feed.Address);
                 }
-                catch (Exception) { return; }
+                catch (Exception) { Ui(delegate { if (Game.Problem(folder) != null) Offer("Try again", "Terminus could not be reached. Check your internet connection and try again.", Connect); }); return; }
                 try { if (UpdateSelf(f)) return; } catch (Exception) { /* keep using this version */ }
                 Ui(delegate { Apply(f); });
             });
@@ -633,13 +568,13 @@ namespace Terminus
         void UpdateGame()
         {
             install = null; updates = null; Find<Button>("Play").Content = "Play"; ShowUndo();
-            if (working || feed == null || string.IsNullOrEmpty(feed.updates) || Game.Problem(folder) != null) return;
-            string target = folder; Installer i = null; List<Feed.Download> need = null; long size = 0;
+            if (working || feed == null || string.IsNullOrEmpty(feed.updates)) return;
+            string target = folder; Installer i = null; List<Feed.Download> need = null; long size = 0; bool have = Game.Problem(folder) == null;
             Say("Checking game files");
             Work(delegate
             {
                 try { i = new Installer(target, feed.updates, feed.server, feed.key); }
-                catch (WebException) { return "The update server does not answer. You can still play."; }
+                catch (WebException) { return "The update server does not answer. " + (have ? "You can still play." : "Try again in a few minutes."); }
                 i.Say = delegate(string t) { Ui(delegate { Say(t); }); };
                 int shown = -1;
                 i.Progress = delegate(long done, long all)
@@ -649,17 +584,23 @@ namespace Terminus
                 };
                 if (i.Undone) return "The last update is undone. Press Update again to get it back.";
                 need = i.Missing(); size = i.ToFetch(need);
-                if (need.Count == 0 || (size <= Big && !found)) { i.Install(need); need.Clear(); }
+                if (need.Count == 0 || size <= Big) { i.Install(need); need.Clear(); }
                 return need.Count == 0 ? i.Extras() : "";
             }, delegate
             {
                 updates = i; ShowUndo();
                 if (i != null && !string.IsNullOrEmpty(i.Notes)) { Find<TextBlock>("NotesTitle").Text = "Patch notes"; Find<TextBlock>("NotesText").Text = i.Notes.Trim(); }
+                if (Game.Problem(folder) != null && (need == null || need.Count == 0)) { Offer("Try again", i == null ? null : "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); return; }
                 if (need == null || need.Count == 0) return;
-                Find<Button>("Play").Content = "Install";
-                Say("Terminus needs " + Installer.Size(size) + " of game files in " + (found ? "the game it found" + (others > 0 ? " (there are " + others + " more: use Change to pick another)" : "") : "this folder") + ". You can close the launcher and go on later.");
-                install = delegate { install = null; Remember(); Work(delegate { i.Install(need); return i.Extras(); }, delegate { Find<Button>("Play").Content = "Play"; ShowUndo(); }); };
+                Offer(have ? "Update" : "Install", "Terminus needs " + Installer.Size(size) + " of game files. They go into " + folder + ". You can close the launcher and go on later.",
+                    delegate { Work(delegate { i.Install(need); return i.Extras(); }, delegate { Find<Button>("Play").Content = "Play"; ShowUndo(); if (Game.Problem(folder) != null) Offer("Try again", "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); }); });
             });
+        }
+
+        // The big button does this instead of starting the game.
+        void Offer(string button, string text, Action what)
+        {
+            install = what; Find<Button>("Play").Content = button; Find<Button>("Play").IsEnabled = true; if (text != null) Say(text);
         }
 
         void ShowUndo()
@@ -680,17 +621,17 @@ namespace Terminus
         void Work(Func<string> job, Action done)
         {
             working = true;
-            Find<Button>("Play").IsEnabled = Find<Button>("Change").IsEnabled = Find<Button>("Undo").IsEnabled = false;
+            Find<Button>("Play").IsEnabled = Find<Button>("Undo").IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string result; bool ok = false;
                 try { result = job(); ok = true; }
-                catch (UnauthorizedAccessException) { result = "Windows blocked a change to the game folder. Move the game out of Program Files and try again."; }
-                catch (Exception e) { result = "The game files are not complete. Close the game and open the launcher again to go on. (" + e.Message + ")"; }
+                catch (UnauthorizedAccessException) { result = "Windows blocked a change in " + folder + ". Close the game and try again."; }
+                catch (Exception e) { result = "The game files are not complete. Close the game and press Try again to go on. (" + e.Message + ")"; }
                 Ui(delegate
                 {
-                    working = false; Find<Button>("Change").IsEnabled = Find<Button>("Undo").IsEnabled = true; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
-                    if (ok) done(); else { Find<Button>("Play").Content = "Try again"; install = UpdateGame; }
+                    working = false; Find<Button>("Undo").IsEnabled = true; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
+                    if (ok) done(); else Offer("Try again", null, UpdateGame);
                 });
             });
         }
@@ -698,24 +639,10 @@ namespace Terminus
         void ShowFolder()
         {
             string problem = Game.Problem(folder);
-            Find<TextBlock>("Folder").Text = string.IsNullOrEmpty(folder) ? "No game folder chosen" : folder;
+            Find<TextBlock>("Folder").Text = folder;
             Find<TextBlock>("Folder").ToolTip = folder;
             Find<Button>("Play").IsEnabled = problem == null;
             Say(problem ?? "");
-        }
-
-        void ChooseFolder()
-        {
-            using (var d = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                d.Description = "Choose the folder that has Wow.exe in it";
-                d.SelectedPath = folder;
-                if (d.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-                folder = d.SelectedPath;
-            }
-            if (Game.Problem(folder) == null) Remember();
-            ShowFolder();
-            UpdateGame();
         }
 
         void CheckServers()
@@ -736,10 +663,9 @@ namespace Terminus
 
         void Play()
         {
-            if (install != null) { install(); return; }
+            if (install != null) { var go = install; install = null; Find<Button>("Play").IsEnabled = false; go(); return; }
             string problem = Game.Problem(folder);
             if (problem != null) { ShowFolder(); return; }
-            if (found) Remember();
             try
             {
                 Game.SetServer(folder, host);
@@ -747,7 +673,7 @@ namespace Terminus
                 Say("");
                 Window.WindowState = WindowState.Minimized;
             }
-            catch (UnauthorizedAccessException) { Say("Windows blocked a change to the game folder. Move the game out of Program Files and try again."); }
+            catch (UnauthorizedAccessException) { Say("Windows blocked a change in " + folder + ". Close the game and try again."); }
             catch (Exception e) { Say("The game could not start: " + e.Message); }
         }
     }

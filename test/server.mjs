@@ -4,6 +4,7 @@ http.createServer((q, r) => {
   const path = decodeURIComponent(q.url.slice(1)), n = (hits[path] = (hits[path] || 0) + 1);
   if (path === "log") return r.end(JSON.stringify(hits));
   if (path === "list") { r.setHeader("Signature", fs.readFileSync(dir + "/list.sig", "utf8")); return r.end(fs.readFileSync(dir + "/list.json")); }
+  if (path === "feed.json") { if (!fs.existsSync(dir + "/feed.json")) { r.writeHead(404); return r.end(); } return r.end(fs.readFileSync(dir + "/feed.json")); }
   const name = path.split("/").pop();
   if (name.startsWith("gone")) { r.writeHead(404); return r.end(); }
   if (name.startsWith("busy") && n < 3) { r.writeHead(502); return r.end(); }

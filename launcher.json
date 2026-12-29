@@ -9,7 +9,7 @@
   "news": [
     {
       "title": "Terminus is open for testing",
-      "text": "Create your account, choose your game folder and press Play. The Hardcore, Survival and Ironman modes are still being built."
+      "text": "Create your account, press Install, and press Play when it is done. The launcher puts the game in its own Terminus folder. The Hardcore, Survival and Ironman modes are still being built."
     }
   ],
   "launcher": {

@@ -18,7 +18,7 @@ public static class Tests
     [STAThread] public static int Main(string[] a)
     {
         key = Feed.Parse(File.ReadAllText(a[3])).key; root = a[0]; badAt = "http://127.0.0.1:" + a[1]; folderAt = "http://127.0.0.1:" + a[2]; share = Path.Combine(root, "share"); game = Path.Combine(root, "game"); Directory.CreateDirectory(Path.Combine(game, "Data"));
-        if (a[4] == "undo") Undo(); else if (a[4] == "copying") Copying(); else { Bad(); Rest(a); }
+        if (a[4] == "undo") Undo(); else if (a[4] == "copying") Copying(); else if (a[4] == "window") Screen(a); else { Bad(); Rest(a); }
         Console.WriteLine(bad == 0 ? a[4] + ": ALL PASSED" : a[4] + ": " + bad + " FAILED"); return bad;
     }
 
@@ -43,6 +43,30 @@ public static class Tests
         Check("newest files", Read(@"Data\patch-W.mpq") == "W three" && Read(@"Interface\AddOns\New\New.toc") == "toc" && Read(@"Data\patch-9.mpq") == "the player's nine" && Read(odd) == null);
         Put(game, @"Data\patch-W.mpq", "damaged"); i = Update(folderAt); Check("a changed file is repaired", Read(@"Data\patch-W.mpq") == "W three"); New(folderAt).Undo(); Check("undo after a repair is still the update before", Read(@"Data\patch-W.mpq") == "W one"); New(folderAt).Again(); Update(folderAt);
         Put(game, @"Data\patch-X.mpq", ""); string x = New(folderAt).Extras(); Check("other patches are named", x.Contains("patch-X") && !x.Contains("patch-W"));
+    }
+
+    // ---- the real window, off screen, with a folder that does not exist yet
+    static T At<T>(Launcher l, string n) where T : class { return l.Window.FindName(n) as T; }
+    static string Now(Launcher l) { return At<System.Windows.Controls.Button>(l, "Play").Content + (At<System.Windows.Controls.Button>(l, "Play").IsEnabled ? "" : " (off)") + " | " + At<System.Windows.Controls.TextBlock>(l, "Message").Text; }
+    static Launcher Open(string app) { var l = new Launcher(app, true); l.Window.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual; l.Window.Left = l.Window.Top = -9000; l.Window.ShowInTaskbar = false; l.Window.ShowActivated = false; l.Window.Show(); return l; }
+    static bool Until(Launcher l, Func<bool> ok) { for (int n = 0; n < 300; n++) { var f = new System.Windows.Threading.DispatcherFrame(); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) }; t.Tick += delegate { t.Stop(); f.Continue = false; }; t.Start(); System.Windows.Threading.Dispatcher.PushFrame(f); if (ok()) return true; } Console.WriteLine("     it says: " + Now(l)); return false; }
+    static void Press(Launcher l, string n) { At<System.Windows.Controls.Button>(l, n).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+    static void Shot(Launcher l, string f) { var b = new System.Windows.Media.Imaging.RenderTargetBitmap(1120, 630, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(l.Window); var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using (var s = File.Create(f)) e.Save(s); }
+    static void Screen(string[] a)
+    {
+        string home = Environment.GetEnvironmentVariable("TERMINUS_HOME"), feed = Environment.GetEnvironmentVariable("TERMINUS_FEED"), real = Environment.GetEnvironmentVariable("TERMINUS_WOW"), shots = Environment.GetEnvironmentVariable("TERMINUS_SHOTS"), app = Path.Combine(root, "app"); game = home; Directory.CreateDirectory(app); new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        var l = Open(app); Check("repo not reachable: Try again", Until(l, () => Now(l).StartsWith("Try again | Terminus could not be reached")));
+        Action<string, string> say = (upd, k) => File.WriteAllText(Path.Combine(root, "store", "feed.json"), new JavaScriptSerializer().Serialize(new { updates = upd, key = k, server = Here }));
+        say("http://127.0.0.1:1", key); Press(l, "Play"); Check("update server down, no game: Try again", Until(l, () => Now(l).StartsWith("Try again | The update server does not answer. Try again"))); l.Window.Close();
+        Put(share, @"Data\enUS\locale-enUS.MPQ", "locale"); Put(share, @"Data\patch-W.mpq", "W one"); using (var big = File.Create(Path.Combine(share, "Data", "common.MPQ"))) big.SetLength(520000000); Settle("common.MPQ", null); say(folderAt, key);
+        l = Open(app); Check("asks before the big first download, names the folder", Until(l, () => Now(l).StartsWith("Install | Terminus needs 520 MB") && Now(l).Contains(home))); Check("nothing made before the yes", !Directory.Exists(home)); if (shots != null) Shot(l, Path.Combine(shots, "install.png"));
+        Press(l, "Play"); Check("no Wow.exe on the server: says so", Until(l, () => Now(l).StartsWith("Try again | All files are here, but"))); Check("the files are in the Terminus folder", Read(@"Data\patch-W.mpq") == "W one" && new FileInfo(Path.Combine(home, "Data", "common.MPQ")).Length == 520000000); l.Window.Close();
+        File.Copy(real, Path.Combine(share, "Wow.exe")); Settle("Wow.exe", null); l = Open(app); Check("Wow.exe arrives, ready to play", Until(l, () => Now(l) == "Play | ")); l.Window.Close();
+        foreach (string f in new[] { "last.txt", "files.txt" }) Check("backup list " + f, File.Exists(Path.Combine(home, "Terminus-backup", f)));
+        Directory.Delete(home, true); l = Open(app); Check("folder gone: asks to install again", Until(l, () => Now(l).StartsWith("Install |"))); Press(l, "Play"); Check("whole install at once", Until(l, () => Now(l) == "Play | ")); Check("the first install cannot be undone", At<System.Windows.Controls.Button>(l, "Undo").Visibility != System.Windows.Visibility.Visible); if (shots != null) Shot(l, Path.Combine(shots, "play.png")); l.Window.Close();
+        Put(share, @"Data\patch-W.mpq", "W two!"); Settle(Sha("W two!"), null); l = Open(app); Check("next time it finds the folder and only updates", Until(l, () => Now(l) == "Play | " && Read(@"Data\patch-W.mpq") == "W two!")); Check("an update can be undone", At<System.Windows.Controls.Button>(l, "Undo").Visibility == System.Windows.Visibility.Visible);
+        Press(l, "Undo"); Check("undo takes back only the update", Until(l, () => Read(@"Data\patch-W.mpq") == "W one") && Read("Wow.exe") != null && Read(@"Data\enUS\locale-enUS.MPQ") == "locale"); l.Window.Close();
+        say("http://127.0.0.1:1", key); l = Open(app); Check("update server down, game there: can play", Until(l, () => Now(l).StartsWith("Play | The update server does not answer. You can still play."))); l.Window.Close();
     }
 
     static void Copying()
@@ -74,14 +98,11 @@ public static class Tests
         foreach (string p in new[] { "../x.mpq", "Data/../../x.mpq", "Data/..", "C:/x.mpq", "Data\\x.mpq", "/x", null }) Check("outside the game refused " + p, !Feed.Inside(p));
         foreach (string p in new[] { "Wow.exe", "d3d9.dll", "WTF/Config.wtf", "Data/Luxvelum/fogdata.bin", "Data/a..b.mpq", ".hidden" }) Check("allowed " + p, Feed.Inside(p));
         foreach (string bg in new[] { "http://example.com", "", "ftp://127.0.0.1", "http://127.0.0.1.evil.com" }) Check("address refused '" + bg + "'", (Error(() => New(bg)) ?? "").StartsWith("InvalidData"));
-        {   // finding the game: a small made-up drive with a copy of the real Wow.exe
-            string disk = Path.Combine(root, "disk"), real = Environment.GetEnvironmentVariable("TERMINUS_WOW"); Action<string> put = d => { Put(Path.Combine(disk, d), @"Data\enUS\locale-enUS.MPQ", ""); File.Copy(real, Path.Combine(disk, d, "Wow.exe")); };
-            if (!string.IsNullOrEmpty(real) && File.Exists(real))
-            {
-                put("Games\\Old Stuff\\Wrath"); put("Windows\\Wow"); var one = Finder.Games(new[] { null, Path.Combine(disk, "missing"), disk, disk }, 30); Check("finds the one real game", one.Count == 1 && one[0].EndsWith("Old Stuff\\Wrath"));
-                put("HD"); Put(Path.Combine(disk, "HD"), @"Terminus-backup\files.txt", ""); put("Another"); var three = Finder.Games(new[] { disk }, 30); Check("a game with Terminus in it wins", three.Count == 3 && Finder.Best(three).EndsWith("HD"));
-            }
-            else Console.WriteLine("skipped finding the game: TERMINUS_WOW does not name a 3.3.5a Wow.exe");
+        {   // where the game goes
+            string c = Path.Combine(root, "c"), d = Path.Combine(root, "d"); Directory.CreateDirectory(c); Directory.CreateDirectory(d);
+            Func<long, long, string> home = (x, y) => Game.Home(new[] { new KeyValuePair<string, long>(c, x), new KeyValuePair<string, long>(d, y) });
+            Check("Windows drive first", home(Game.Room, Game.Room * 9) == c + @"\Games\Terminus"); Check("no room there: the emptiest", home(5, 9) == d + @"\Games\Terminus" && home(9, 5) == c + @"\Games\Terminus"); Check("no drive at all", Game.Home(new KeyValuePair<string, long>[0]) == @"C:\Games\Terminus");
+            Directory.CreateDirectory(d + @"\Games\Terminus"); Check("an existing Terminus folder wins", home(Game.Room, 1) == d + @"\Games\Terminus");
         }
         Check("launcher.json is readable", Feed.Parse(File.ReadAllText(a[3])).updates != "");
     }
