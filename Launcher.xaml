@@ -49,8 +49,7 @@
     </Style>
   </Window.Resources>
   <Grid>
-    <Image x:Name="Land" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-    <Image x:Name="King" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+    <Image x:Name="Art" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
     <Rectangle Height="260" Width="860" HorizontalAlignment="Left" VerticalAlignment="Bottom">
       <Rectangle.Fill>
         <RadialGradientBrush Center="0.2,1" GradientOrigin="0.2,1" RadiusX="0.8" RadiusY="1">
@@ -60,6 +59,7 @@
     </Rectangle>
     <Border x:Name="DragBar" Height="44" VerticalAlignment="Top" Background="#01000000"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
+      <Button x:Name="Discord" Content="Discord" ToolTip="Join the Terminus Discord" Style="{StaticResource Flat}" Margin="0,0,6,0"/>
       <Button x:Name="Site" Content="Website" Style="{StaticResource Flat}" Margin="0,0,6,0"/>
       <Button x:Name="Min" Content="&#x2013;" ToolTip="Minimize" AutomationProperties.Name="Minimize" Style="{StaticResource Flat}" Margin="0,0,6,0"/>
       <Button x:Name="Quit" Content="&#x2715;" ToolTip="Close" AutomationProperties.Name="Close" Style="{StaticResource Flat}"/>
@@ -101,7 +101,6 @@
           </StackPanel>
           <StackPanel Orientation="Horizontal">
             <Button x:Name="Join" Content="Create account" Style="{StaticResource Flat}" Background="#55A9D3EC" Margin="0,0,8,0"/>
-            <Button x:Name="Undo" Content="Undo last update" Style="{StaticResource Flat}" Background="#33A9D3EC" Margin="0,0,12,0" Visibility="Collapsed"/>
             <TextBlock x:Name="Folder" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" Foreground="#B7CBD9"/>
           </StackPanel>
         </StackPanel>

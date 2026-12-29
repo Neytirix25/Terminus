@@ -1,6 +1,7 @@
 {
   "signup": "https://terminus-realm.web.app/account/",
   "website": "https://terminus-realm.web.app/",
+  "discord": "https://discord.gg/t2gubzyHtJ",
   "server": {
     "host": "185.122.164.13",
     "loginPort": 3724,

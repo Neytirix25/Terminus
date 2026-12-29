@@ -14,7 +14,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -22,7 +21,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("Terminus launcher")]
 [assembly: AssemblyProduct("Terminus")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
 
 namespace Terminus
 {
@@ -145,7 +144,7 @@ namespace Terminus
         public class Download { public string path = "", url = "", sha256 = "", version = ""; public long size = 0; }
         public class Realm { public string host = ""; public int loginPort = 0, worldPort = 0; }
         public class Item { public string title = "", text = ""; }
-        public string signup = "", website = "";
+        public string signup = "", website = "", discord = "";
         public string updates = "", key = "";       // the server folder with the game files, and the key its list is signed with
         public Realm server;
         public Download launcher;
@@ -232,12 +231,11 @@ namespace Terminus
         }
     }
 
-    // Makes the game match the folder on the server. Whatever an update replaces is kept, so the last one can be undone.
-    //   Terminus-backup\files.txt  files that came from the server     last.txt  what the last update touched
-    //   Terminus-backup\original   the player's own files              last      what the last update replaced
+    // Makes the game match the folder on the server. A file of the player that is in the way is kept, and comes back when ours leaves the server.
+    //   Terminus-backup\files.txt  files that came from the server     original\  the player's own files
     public class Installer
     {
-        readonly string game, from, home, id;
+        readonly string game, from, home;
         readonly List<Feed.Download> files = new List<Feed.Download>();
         readonly Dictionary<string, string> ours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public readonly string Notes;
@@ -251,7 +249,7 @@ namespace Terminus
             Uri u;
             if (!Uri.TryCreate(from, UriKind.Absolute, out u) || !(u.Scheme == "https" || (u.Scheme == "http" && server != null && u.Host == server.host))) throw new InvalidDataException("The download address is not usable.");
             // The connection is not encrypted. The signature proves the list is ours, and the list holds the fingerprint of every file.
-            string signature; byte[] list = Feed.Bytes(from + "/list", out signature); id = Feed.Hash(new MemoryStream(list));
+            string signature; byte[] list = Feed.Bytes(from + "/list", out signature);
             if (!Feed.Signed(list, signature, key)) throw new InvalidDataException("The update list is not signed by Terminus.");
             foreach (var d in Feed.Parse(Feed.Text(list)).files)
             {
@@ -308,63 +306,21 @@ namespace Terminus
         // Everything is downloaded and checked first. Only then are game files touched.
         public void Install(List<Feed.Download> need)
         {
+            foreach (string f in new[] { "last.txt", "undone.txt" }) Drop(Path.Combine(home, f));        // copies the old undo button kept
+            try { if (Directory.Exists(Path.Combine(home, "last"))) { foreach (string f in Directory.GetFiles(Path.Combine(home, "last"), "*", SearchOption.AllDirectories)) Drop(f); Directory.Delete(Path.Combine(home, "last"), true); } } catch (Exception) { /* next time */ }
             var gone = Gone(); if (need.Count == 0 && gone.Count == 0) return;
             long all = 0, before = 0, left = ToFetch(need), free = new DriveInfo(Path.GetPathRoot(game)).AvailableFreeSpace;
             if (free < left + (1L << 28)) throw new IOException("There is not enough room on drive " + Path.GetPathRoot(game) + " It needs " + Size(left + (1L << 28)) + " free and has " + Size(free) + ".");
             foreach (var d in need) all += d.size;
             foreach (var d in need) { Pull(d, before, all); before += d.size; }
 
-            var last = new List<string>(Lines("last.txt"));
-            if (last.Count == 0 || last[0] != id)       // otherwise this same update was interrupted, and goes on
-            {
-                if (Directory.Exists(Path.Combine(home, "last"))) { foreach (string f in Directory.GetFiles(Path.Combine(home, "last"), "*", SearchOption.AllDirectories)) Drop(f); Directory.Delete(Path.Combine(home, "last"), true); }
-                last = new List<string> { id }; Write("last.txt", last);
-            }
-            foreach (var d in need) { Aside(d.path, last); Move(Part(d), At(d.path)); Own(d.path, Mark(At(d.path), d.sha256)); }
+            foreach (var d in need) { if (!ours.ContainsKey(d.path) && File.Exists(At(d.path))) Move(At(d.path), Kept("original", d.path)); Move(Part(d), At(d.path)); Own(d.path, Mark(At(d.path), d.sha256)); }
             foreach (string p in gone)
             {
-                Aside(p, last); Drop(At(p)); Own(p, null);
+                Drop(At(p)); Own(p, null);
                 if (File.Exists(Kept("original", p))) File.Copy(Kept("original", p), At(p));
             }
         }
-
-        // Keeps the file that is there now, once per update.
-        void Aside(string path, List<string> last)
-        {
-            string was; ours.TryGetValue(path, out was);
-            if (last.Exists(delegate(string l) { return l.StartsWith(path + "|", StringComparison.OrdinalIgnoreCase); })) return;
-            if (File.Exists(At(path)))
-            {
-                if (was == null) { Drop(Kept("original", path)); Directory.CreateDirectory(Path.GetDirectoryName(Kept("original", path))); File.Copy(At(path), Kept("original", path)); }
-                Move(At(path), Kept("last", path));
-            }
-            last.Add(path + "|" + was); Write("last.txt", last);        // after the move: a file that is in use stays unrecorded and is tried again
-        }
-
-        // The first install is not an update: undoing it would delete the game.
-        public bool CanUndo
-        {
-            get
-            {
-                var last = new List<string>(Lines("last.txt")); if (last.Count < 2) return false; last.RemoveAt(0);
-                return Directory.Exists(Path.Combine(home, "original")) || last.Exists(delegate(string l) { return !l.EndsWith("|"); }) || new List<string>(ours.Keys).Exists(delegate(string p) { return !last.Contains(p + "|"); });
-            }
-        }
-        public bool Undone { get { var s = Lines("undone.txt"); return s.Length > 0 && s[0] == id; } }
-
-        // Puts back what the last update changed. The same update is not installed again unless the player asks.
-        public void Undo()
-        {
-            var last = new List<string>(Lines("last.txt")); Write("undone.txt", new[] { id });
-            for (int i = last.Count - 1; i > 0; i--)
-            {
-                string path = last[i].Substring(0, last[i].IndexOf('|')), was = last[i].Substring(path.Length + 1);
-                if (File.Exists(Kept("last", path))) Move(Kept("last", path), At(path)); else Drop(At(path));
-                Own(path, was); last.RemoveAt(i); Write("last.txt", last);
-            }
-        }
-
-        public void Again() { Drop(Path.Combine(home, "undone.txt")); }
 
         public static string Size(long n) { return n >= 1000000000 ? (n / 1e9).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB" : Math.Max(1, n / 1000000) + " MB"; }
 
@@ -429,13 +385,12 @@ namespace Terminus
         public readonly Window Window;
         readonly string app;
         readonly bool justUpdated;
-        string host, website = "", signup = "https://terminus-realm.web.app/account/";
+        string host, website = "", signup = "https://terminus-realm.web.app/account/", discord = "https://discord.gg/t2gubzyHtJ";
         int loginPort, worldPort;
         readonly string folder = Game.Home();
         bool working;
         Action install;             // set while a big download is waiting for the player's yes
         Feed feed;
-        Installer updates;          // the last look at the server's folder
 
         T Find<T>(string name) where T : class { return Window.FindName(name) as T; }
 
@@ -453,17 +408,7 @@ namespace Terminus
         {
             app = appFolder; justUpdated = updated;
             using (Stream s = Resource("Launcher.xaml")) Window = (Window)XamlReader.Load(s);
-            Find<Image>("Land").Source = Picture("land.jpg");
-            Find<Image>("King").Source = Picture("king.jpg");
-            // The king steps out of the storm once, unless Windows animations are turned off.
-            if (SystemParameters.ClientAreaAnimation)
-            {
-                Find<Image>("King").Opacity = 0;
-                Window.ContentRendered += delegate
-                {
-                    Find<Image>("King").BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(2.2)) { BeginTime = TimeSpan.FromSeconds(0.8) });
-                };
-            }
+            Find<Image>("Art").Source = Picture("art.jpg");
             Find<Image>("Wordmark").Source = Picture("wordmark.png");
             Window.Icon = Picture("icon.png");
 
@@ -476,12 +421,12 @@ namespace Terminus
 
             ShowLinks();
             Find<Button>("Site").Click += delegate { Open(website); };
+            Find<Button>("Discord").Click += delegate { Open(discord); };
             Find<Button>("Join").Click += delegate { Open(signup); };
             Find<Button>("Min").Click += delegate { Window.WindowState = WindowState.Minimized; };
             Find<Button>("Quit").Click += delegate { Window.Close(); };
             Find<Border>("DragBar").MouseLeftButtonDown += delegate { Window.DragMove(); };
             Find<Button>("Play").Click += delegate { Play(); };
-            Find<Button>("Undo").Click += delegate { Undo(); };
 
             ShowFolder();
             CheckServers();
@@ -526,6 +471,7 @@ namespace Terminus
             feed = f;
             if (IsWeb(f.website)) website = f.website;
             if (IsWeb(f.signup)) signup = f.signup;
+            if (IsWeb(f.discord)) discord = f.discord;
             ShowLinks();
             // 127.0.0.1 in Terminus.ini means somebody is testing on their own PC: leave that alone.
             if (host != "127.0.0.1" && f.server != null && Regex.IsMatch(f.server.host ?? "", "^[A-Za-z0-9.-]+$"))
@@ -567,7 +513,7 @@ namespace Terminus
 
         void UpdateGame()
         {
-            install = null; updates = null; Find<Button>("Play").Content = "Play"; ShowUndo();
+            install = null; Find<Button>("Play").Content = "Play";
             if (working || feed == null || string.IsNullOrEmpty(feed.updates)) return;
             string target = folder; Installer i = null; List<Feed.Download> need = null; long size = 0; bool have = Game.Problem(folder) == null;
             Say("Checking game files");
@@ -582,18 +528,16 @@ namespace Terminus
                     int now = (int)(done * 1000 / Math.Max(1, all)); if (now == shown) return; shown = now;
                     Ui(delegate { Find<ProgressBar>("Bar").Visibility = Visibility.Visible; Find<ProgressBar>("Bar").Value = now; Say("Downloading: " + now / 10 + "% (" + Installer.Size(done) + " of " + Installer.Size(all) + ")"); });
                 };
-                if (i.Undone) return "The last update is undone. Press Update again to get it back.";
                 need = i.Missing(); size = i.ToFetch(need);
                 if (need.Count == 0 || size <= Big) { i.Install(need); need.Clear(); }
                 return need.Count == 0 ? i.Extras() : "";
             }, delegate
             {
-                updates = i; ShowUndo();
                 if (i != null && !string.IsNullOrEmpty(i.Notes)) { Find<TextBlock>("NotesTitle").Text = "Patch notes"; Find<TextBlock>("NotesText").Text = i.Notes.Trim(); }
                 if (Game.Problem(folder) != null && (need == null || need.Count == 0)) { Offer("Try again", i == null ? null : "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); return; }
                 if (need == null || need.Count == 0) return;
                 Offer(have ? "Update" : "Install", "Terminus needs " + Installer.Size(size) + " of game files. They go into " + folder + ". You can close the launcher and go on later.",
-                    delegate { Work(delegate { i.Install(need); return i.Extras(); }, delegate { Find<Button>("Play").Content = "Play"; ShowUndo(); if (Game.Problem(folder) != null) Offer("Try again", "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); }); });
+                    delegate { Work(delegate { i.Install(need); return i.Extras(); }, delegate { Find<Button>("Play").Content = "Play"; if (Game.Problem(folder) != null) Offer("Try again", "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); }); });
             });
         }
 
@@ -603,25 +547,10 @@ namespace Terminus
             install = what; Find<Button>("Play").Content = button; Find<Button>("Play").IsEnabled = true; if (text != null) Say(text);
         }
 
-        void ShowUndo()
-        {
-            var b = Find<Button>("Undo");
-            b.Visibility = updates != null && (updates.Undone || updates.CanUndo) ? Visibility.Visible : Visibility.Collapsed;
-            b.Content = updates != null && updates.Undone ? "Update again" : "Undo last update";
-        }
-
-        void Undo()
-        {
-            if (working || updates == null) return;
-            var i = updates;
-            if (i.Undone) { i.Again(); UpdateGame(); return; }
-            Work(delegate { i.Undo(); return "The last update is undone. New updates will still arrive."; }, delegate { install = null; Find<Button>("Play").Content = "Play"; ShowUndo(); });
-        }
-
         void Work(Func<string> job, Action done)
         {
             working = true;
-            Find<Button>("Play").IsEnabled = Find<Button>("Undo").IsEnabled = false;
+            Find<Button>("Play").IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string result; bool ok = false;
@@ -630,7 +559,7 @@ namespace Terminus
                 catch (Exception e) { result = "The game files are not complete. Close the game and press Try again to go on. (" + e.Message + ")"; }
                 Ui(delegate
                 {
-                    working = false; Find<Button>("Undo").IsEnabled = true; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
+                    working = false; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
                     if (ok) done(); else Offer("Try again", null, UpdateGame);
                 });
             });

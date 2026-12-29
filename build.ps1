@@ -6,7 +6,7 @@ $here = $PSScriptRoot
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 New-Item -ItemType Directory -Force $dist | Out-Null
 & "$fw\csc.exe" /nologo /target:winexe /optimize+ /platform:anycpu "/define:RELEASE$define" "/out:$dist\Terminus.exe" "/win32icon:$here\res\terminus.ico" `
-    "/resource:$here\Launcher.xaml,Launcher.xaml" "/resource:$here\res\land.jpg,land.jpg" "/resource:$here\res\king.jpg,king.jpg" `
+    "/resource:$here\Launcher.xaml,Launcher.xaml" "/resource:$here\res\art.jpg,art.jpg" `
     "/resource:$here\res\wordmark.png,wordmark.png" "/resource:$here\res\icon.png,icon.png" `
     "/lib:$fw\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.dll /r:System.Web.Extensions.dll `
     "$here\Launcher.cs" $(if ($extra) { $extra; "/main:Tests" })

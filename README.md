@@ -25,7 +25,7 @@ Every time it opens, the launcher reads `launcher.json` from this repo:
 
 The launcher puts every file from the folder on the server in the same place in the game folder: new and changed files are downloaded and checked against their SHA-256, and files taken out of the folder are taken out of the game. Play starts `Wow.exe`. A `notes.txt` in the folder is shown as the patch notes.
 
-Replaced files are kept in `Terminus-backup` in the game folder. "Undo last update" puts them back.
+A file of your own that was in the way is kept in `Terminus-backup\original`.
 
 To build it, run `build.ps1` on Windows.
 

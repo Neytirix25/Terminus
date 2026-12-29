@@ -10,7 +10,9 @@ public static class Tests
     static Installer New(string at) { return new Installer(game, at, Here, key) { Pause = 20 }; }
     static Installer Update(string at) { var i = New(at); i.Install(i.Missing()); return i; }
     // Waits until the folder program shows what is in the folder now.
-    static void Settle(string has, string hasNot) { for (int n = 0; n < 60; n++) { Thread.Sleep(1000); string l = null; try { l = Feed.Text(folderAt + "/list"); } catch (Exception) { } if (l != null && l.Contains(has) && (hasNot == null || !l.Contains(hasNot))) return; } Check("the folder program notices " + has, false); }
+    static void Settle(string has, string hasNot) { for (int n = 0; n < 60; n++) { Thread.Sleep(1000); string l = null; try { l = Feed.Text(folderAt + "/list"); } catch (Exception) { } if (l != null && l.Contains(has) && (hasNot == null || !l.Contains(hasNot)) && Whole(l)) return; } Check("the folder program notices " + has, false); }
+    // The folder program may show a batch of new files in two halves: wait for all of them.
+    static bool Whole(string l) { var f = Directory.GetFiles(share, "*", SearchOption.AllDirectories); var got = Feed.Parse(l).files; return f.Length == got.Count && got.TrueForAll(d => new FileInfo(Path.Combine(share, d.path)).Length == d.size); }
     static string Sha(string text) { return Feed.Hash(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text))); }
 
     static string Sign(byte[] b) { using (var k = new System.Security.Cryptography.RSACryptoServiceProvider()) { k.PersistKeyInCsp = false; k.FromXmlString(File.ReadAllText(AppDomain.CurrentDomain.BaseDirectory + "key.xml")); return Convert.ToBase64String(k.SignData(b, "SHA256")); } }
@@ -18,12 +20,12 @@ public static class Tests
     [STAThread] public static int Main(string[] a)
     {
         key = Feed.Parse(File.ReadAllText(a[3])).key; root = a[0]; badAt = "http://127.0.0.1:" + a[1]; folderAt = "http://127.0.0.1:" + a[2]; share = Path.Combine(root, "share"); game = Path.Combine(root, "game"); Directory.CreateDirectory(Path.Combine(game, "Data"));
-        if (a[4] == "undo") Undo(); else if (a[4] == "copying") Copying(); else if (a[4] == "window") Screen(a); else { Bad(); Rest(a); }
+        if (a[4] == "files") Files(); else if (a[4] == "copying") Copying(); else if (a[4] == "window") Screen(a); else { Bad(); Rest(a); }
         Console.WriteLine(bad == 0 ? a[4] + ": ALL PASSED" : a[4] + ": " + bad + " FAILED"); return bad;
     }
 
     // ---- the real folder program
-    static void Undo()
+    static void Files()
     {
         string odd = @"Interface\AddOns\My Addon!\caf" + (char)0xE9 + " #1 & 100%+.lua";
         Put(share, @"Data\patch-W.mpq", "W one"); Put(share, @"Data\patch-9.mpq", "server nine"); Put(share, odd, "odd"); Put(share, @"Data\empty.txt", ""); Put(share, "Wow.exe", "program"); Put(share, @"Data\tool.exe", "program"); Put(share, "d3d9.dll", "library"); Put(share, @"WTF\x.ini", "settings"); Put(game, "Wow.exe", "own program"); Put(share, "notes.txt", "First notes");
@@ -32,16 +34,13 @@ public static class Tests
         Check("new files arrive", Read(@"Data\patch-W.mpq") == "W one" && Read(@"Data\empty.txt") == "" && Read(odd) == "odd"); Check("patch notes", i.Notes == "First notes");
         Check("every kind of file arrives, anywhere", Read("Wow.exe") == "program" && Read(@"Data\tool.exe") == "program" && Read("d3d9.dll") == "library" && Read(@"WTF\x.ini") == "settings" && Read(@"Terminus-backup\original\Wow.exe") == "own program"); Check("nothing missing after", New(folderAt).Missing().Count == 0);
         Check("the player's own file is kept", Read(@"Terminus-backup\original\Data\patch-9.mpq") == "the player's nine" && Read(@"Data\patch-9.mpq") == "server nine");
-        i = New(folderAt); Check("can undo", i.CanUndo && !i.Undone); i.Undo(); Check("undo: everything as before", Read("Wow.exe") == "own program" && Read("d3d9.dll") == null && Read(@"Data\patch-9.mpq") == "the player's nine" && Read(@"Data\patch-W.mpq") == null && Read(odd) == null);
-        i = New(folderAt); Check("undone stays undone", i.Undone && !i.CanUndo); i.Again(); i = Update(folderAt); Check("update again", !i.Undone && Read(@"Data\patch-W.mpq") == "W one" && Read(@"Data\patch-9.mpq") == "server nine");
 
         Put(share, @"Data\patch-W.mpq", "W two!"); File.Delete(Path.Combine(share, @"Data\patch-9.mpq")); File.Delete(Path.Combine(share, odd)); Put(share, @"Interface\AddOns\New\New.toc", "toc");
         Settle("New.toc", "patch-9"); i = Update(folderAt);
         Check("changed, new and removed files", Read(@"Data\patch-W.mpq") == "W two!" && Read(@"Interface\AddOns\New\New.toc") == "toc" && Read(odd) == null); Check("a removed file gives the player's own back", Read(@"Data\patch-9.mpq") == "the player's nine");
-        New(folderAt).Undo(); Check("undo goes back one update", Read(@"Data\patch-W.mpq") == "W one" && Read(@"Data\patch-9.mpq") == "server nine" && Read(odd) == "odd" && Read(@"Interface\AddOns\New\New.toc") == null);
-        Put(share, @"Data\patch-W.mpq", "W three"); Settle(Sha("W three"), null); i = New(folderAt); Check("a newer update arrives after an undo", !i.Undone); i.Install(i.Missing());
+        Put(share, @"Data\patch-W.mpq", "W three"); Settle(Sha("W three"), null); Put(game, @"Terminus-backup\last\Data\x.mpq", "old copy"); Put(game, @"Terminus-backup\last.txt", "x"); Put(game, @"Terminus-backup\undone.txt", "x"); Update(folderAt); Check("copies of the old undo button are cleared", !Directory.Exists(Path.Combine(game, @"Terminus-backup\last")) && Read(@"Terminus-backup\last.txt") == null && Read(@"Terminus-backup\undone.txt") == null);
         Check("newest files", Read(@"Data\patch-W.mpq") == "W three" && Read(@"Interface\AddOns\New\New.toc") == "toc" && Read(@"Data\patch-9.mpq") == "the player's nine" && Read(odd) == null);
-        Put(game, @"Data\patch-W.mpq", "damaged"); i = Update(folderAt); Check("a changed file is repaired", Read(@"Data\patch-W.mpq") == "W three"); New(folderAt).Undo(); Check("undo after a repair is still the update before", Read(@"Data\patch-W.mpq") == "W one"); New(folderAt).Again(); Update(folderAt);
+        Put(game, @"Data\patch-W.mpq", "damaged"); i = Update(folderAt); Check("a changed file is repaired", Read(@"Data\patch-W.mpq") == "W three");
         Put(game, @"Data\patch-X.mpq", ""); string x = New(folderAt).Extras(); Check("other patches are named", x.Contains("patch-X") && !x.Contains("patch-W"));
     }
 
@@ -62,10 +61,9 @@ public static class Tests
         l = Open(app); Check("asks before the big first download, names the folder", Until(l, () => Now(l).StartsWith("Install | Terminus needs 520 MB") && Now(l).Contains(home))); Check("nothing made before the yes", !Directory.Exists(home)); if (shots != null) Shot(l, Path.Combine(shots, "install.png"));
         Press(l, "Play"); Check("no Wow.exe on the server: says so", Until(l, () => Now(l).StartsWith("Try again | All files are here, but"))); Check("the files are in the Terminus folder", Read(@"Data\patch-W.mpq") == "W one" && new FileInfo(Path.Combine(home, "Data", "common.MPQ")).Length == 520000000); l.Window.Close();
         File.Copy(real, Path.Combine(share, "Wow.exe")); Settle("Wow.exe", null); l = Open(app); Check("Wow.exe arrives, ready to play", Until(l, () => Now(l) == "Play | ")); l.Window.Close();
-        foreach (string f in new[] { "last.txt", "files.txt" }) Check("backup list " + f, File.Exists(Path.Combine(home, "Terminus-backup", f)));
-        Directory.Delete(home, true); l = Open(app); Check("folder gone: asks to install again", Until(l, () => Now(l).StartsWith("Install |"))); Press(l, "Play"); Check("whole install at once", Until(l, () => Now(l) == "Play | ")); Check("the first install cannot be undone", At<System.Windows.Controls.Button>(l, "Undo").Visibility != System.Windows.Visibility.Visible); if (shots != null) Shot(l, Path.Combine(shots, "play.png")); l.Window.Close();
-        Put(share, @"Data\patch-W.mpq", "W two!"); Settle(Sha("W two!"), null); l = Open(app); Check("next time it finds the folder and only updates", Until(l, () => Now(l) == "Play | " && Read(@"Data\patch-W.mpq") == "W two!")); Check("an update can be undone", At<System.Windows.Controls.Button>(l, "Undo").Visibility == System.Windows.Visibility.Visible);
-        Press(l, "Undo"); Check("undo takes back only the update", Until(l, () => Read(@"Data\patch-W.mpq") == "W one") && Read("Wow.exe") != null && Read(@"Data\enUS\locale-enUS.MPQ") == "locale"); l.Window.Close();
+        foreach (string f in new[] { "files.txt" }) Check("backup list " + f, File.Exists(Path.Combine(home, "Terminus-backup", f)));
+        Directory.Delete(home, true); l = Open(app); Check("folder gone: asks to install again", Until(l, () => Now(l).StartsWith("Install |"))); Press(l, "Play"); Check("whole install at once", Until(l, () => Now(l) == "Play | ")); Check("no undo button", l.Window.FindName("Undo") == null); Check("Discord button", (string)At<System.Windows.Controls.Button>(l, "Discord").Content == "Discord"); if (shots != null) Shot(l, Path.Combine(shots, "play.png")); l.Window.Close();
+        Put(share, @"Data\patch-W.mpq", "W two!"); Settle(Sha("W two!"), null); l = Open(app); Check("next time it finds the folder and only updates", Until(l, () => Now(l) == "Play | " && Read(@"Data\patch-W.mpq") == "W two!")); l.Window.Close();
         say("http://127.0.0.1:1", key); l = Open(app); Check("update server down, game there: can play", Until(l, () => Now(l).StartsWith("Play | The update server does not answer. You can still play."))); l.Window.Close();
     }
 
@@ -73,7 +71,7 @@ public static class Tests
     {
         Put(share, @"Data\patch-W.mpq", "W three"); Settle(Sha("W three"), null); Update(folderAt);
         using (File.Open(Path.Combine(game, @"Data\patch-W.mpq"), FileMode.Open, FileAccess.Read, FileShare.Read)) { Put(share, @"Data\patch-W.mpq", "W four"); Settle(Sha("W four"), null); Check("game open: stops with an error", Error(() => Update(folderAt)) != null); }
-        Update(folderAt); Check("and goes on afterwards", Read(@"Data\patch-W.mpq") == "W four"); New(folderAt).Undo(); Check("undo still works after that", Read(@"Data\patch-W.mpq") == "W three");
+        Update(folderAt); Check("and goes on afterwards", Read(@"Data\patch-W.mpq") == "W four");
         using (File.Open(Path.Combine(share, @"Data\half.mpq"), FileMode.Create, FileAccess.Write, FileShare.Read)) { Thread.Sleep(25000); Check("a file still being copied is not offered", !Feed.Text(folderAt + "/list").Contains("half.mpq")); }
         foreach (string p in new[] { "nope", "..%2f..%2fbin/Terminus.exe", "Data%5c..%5c..%5cx" }) Check("not in the folder: " + p, (Error(() => Feed.Text(folderAt + "/" + p)) ?? "").StartsWith("WebException"));
 
