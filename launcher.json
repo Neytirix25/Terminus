@@ -14,10 +14,10 @@
     }
   ],
   "launcher": {
-    "version": "0.4.0.0",
-    "url": "https://github.com/Neytirix25/Terminus/releases/download/v0.4.0/Terminus.exe",
-    "sha256": "96670dd5b6b6d7ee6728a550ea32b62814199455fb27dda814b8137e67bb9e8d",
-    "size": 1350656
+    "version": "0.4.1.0",
+    "url": "https://github.com/Neytirix25/Terminus/releases/download/v0.4.1/Terminus.exe",
+    "sha256": "77b2431168fa0c79e63d5e96d442d665d178f57241b1209ef2008c979795f358",
+    "size": 825856
   },
   "files": [],
   "updates": "http://185.122.164.13:8090",
