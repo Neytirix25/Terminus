@@ -112,6 +112,16 @@ public static class Tests
             Check("Windows drive first", home(Game.Room, Game.Room * 9) == c + @"\Games\Terminus"); Check("no room there: the emptiest", home(5, 9) == d + @"\Games\Terminus" && home(9, 5) == c + @"\Games\Terminus"); Check("no drive at all", Game.Home(new KeyValuePair<string, long>[0]) == @"C:\Games\Terminus");
             Directory.CreateDirectory(d + @"\Games\Terminus"); Check("an existing Terminus folder wins", home(Game.Room, 1) == d + @"\Games\Terminus");
         }
+        {   // online means the game answers, not that the port is open
+            Func<byte[], bool, byte[], bool> online = (says, hangUp, hello) =>
+            {
+                var t = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); t.Start(); var open = new List<System.Net.Sockets.TcpClient>();
+                var th = new Thread(() => { try { while (true) { var c = t.AcceptTcpClient(); open.Add(c); if (hello != null) { var b = new byte[hello.Length]; if (c.GetStream().Read(b, 0, b.Length) != b.Length) continue; } if (says != null) c.GetStream().Write(says, 0, says.Length); if (hangUp) c.Close(); } } catch (Exception) { } }) { IsBackground = true }; th.Start();
+                bool r = Game.Online("127.0.0.1", ((System.Net.IPEndPoint)t.LocalEndpoint).Port, hello); t.Stop(); return r;
+            };
+            Check("world that speaks: online", online(new byte[] { 0, 42 }, false, null)); Check("login that answers: online", online(new byte[] { 0, 0, 4 }, false, Game.Hello));
+            Check("open port that hangs up: offline", !online(null, true, null) && !online(null, true, Game.Hello)); Check("open port that says nothing: offline", !online(null, false, null)); Check("closed port: offline", !Game.Online("127.0.0.1", 9, null));
+        }
         Check("launcher.json is readable", Feed.Parse(File.ReadAllText(a[3])).updates != "");
     }
 }

@@ -21,7 +21,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("Terminus launcher")]
 [assembly: AssemblyProduct("Terminus")]
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.5.1.0")]
 
 namespace Terminus
 {
@@ -113,19 +113,23 @@ namespace Terminus
             }
         }
 
-        public static bool Reachable(string host, int port)
+        // What the game itself says first to a login server, for an account called LAUNCHER. The world server speaks first.
+        public static readonly byte[] Hello = Convert.FromBase64String("AAgmAFdvVwADAwU0MDY4eABuaVcAU1VuZQAAAAB/AAABCExBVU5DSEVS");
+
+        // An open port is not enough: Windows on the server keeps it open while the game behind it is off. Only an answer counts.
+        public static bool Online(string host, int port, byte[] hello)
         {
-            using (var c = new TcpClient())
-            {
-                try
-                {
-                    IAsyncResult r = c.BeginConnect(host, port, null, null);
-                    if (!r.AsyncWaitHandle.WaitOne(3000)) return false;
-                    c.EndConnect(r);
-                    return true;
-                }
-                catch (Exception) { return false; }
-            }
+            for (int n = 0; n < 2; n++)
+                using (var c = new TcpClient())
+                    try
+                    {
+                        if (!c.BeginConnect(host, port, null, null).AsyncWaitHandle.WaitOne(5000) || !c.Connected) continue;
+                        var s = c.GetStream(); s.ReadTimeout = 5000;
+                        if (hello != null) s.Write(hello, 0, hello.Length);
+                        if (s.ReadByte() >= 0) return true;
+                    }
+                    catch (Exception) { /* no answer */ }
+            return false;
         }
     }
 
@@ -621,8 +625,8 @@ namespace Terminus
         void CheckServers()
         {
             string h = host; int login = loginPort, world = worldPort;
-            ThreadPool.QueueUserWorkItem(delegate { Report("Login", Game.Reachable(h, login)); });
-            ThreadPool.QueueUserWorkItem(delegate { Report("World", Game.Reachable(h, world)); });
+            ThreadPool.QueueUserWorkItem(delegate { Report("Login", Game.Online(h, login, Game.Hello)); });
+            ThreadPool.QueueUserWorkItem(delegate { Report("World", Game.Online(h, world, null)); });
         }
 
         void Report(string which, bool up)
