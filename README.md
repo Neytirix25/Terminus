@@ -6,7 +6,7 @@ The launcher for Terminus, a 3.3.5a realm.
 2. [Download the launcher](https://github.com/Neytirix25/Terminus/releases/latest/download/Terminus.exe) (Windows).
 3. Open it, press Install, and press Play when it is done.
 
-The launcher puts everything in `C:\Games\Terminus` (on another drive when Windows' own drive has no room) and looks there every time it opens. It points the game at the Terminus server and keeps a copy of your original `realmlist.wtf` as `realmlist.wtf.bak`.
+The launcher puts everything in `C:\Games\Terminus` (on another drive when Windows' own drive has no room) and looks there every time it opens. **Change folder** picks another place, or a folder that already has the game in it; the launcher remembers it. A new place gets its own `Terminus` folder, and the old folder is left as it is. It points the game at the Terminus server and keeps a copy of your original `realmlist.wtf` as `realmlist.wtf.bak`.
 
 Windows may show a "Windows protected your PC" notice because the launcher is new and unsigned.
 

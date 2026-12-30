@@ -21,7 +21,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("Terminus launcher")]
 [assembly: AssemblyProduct("Terminus")]
-[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 
 namespace Terminus
 {
@@ -30,7 +30,7 @@ namespace Terminus
     {
         public const int Build = 12340;
 
-        // The game always lives in \Games\Terminus: on the drive that already has it, else on the Windows drive, else, when that has no room, on the emptiest one.
+        // Unless the player chose a folder, the game lives in \Games\Terminus: on the drive that already has it, else on the Windows drive, else, when that has no room, on the emptiest one.
         public static string Home(IList<KeyValuePair<string, long>> drives)
         {
             string best = null; long room = 0;
@@ -49,6 +49,28 @@ namespace Terminus
             foreach (DriveInfo d in DriveInfo.GetDrives()) try { if (d.DriveType == DriveType.Fixed && d.IsReady) all.Insert(d.Name.Equals(windows, StringComparison.OrdinalIgnoreCase) ? 0 : all.Count, new KeyValuePair<string, long>(d.Name, d.AvailableFreeSpace)); } catch (Exception) { /* unplugged */ }
             return Home(all);
 #endif
+        }
+
+        // The folder the player chose is remembered here. (GameFolder in the same file is from launchers before 0.4 and is not used.)
+        static string Saved
+        {
+            get
+            {
+#if TEST
+                return Environment.GetEnvironmentVariable("TERMINUS_HOME") + ".ini";
+#else
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Terminus", "launcher.ini");
+#endif
+            }
+        }
+        public static string Chosen() { try { string f = Settings.Get(Settings.Read(Saved), "InstallFolder", ""); return Path.IsPathRooted(f) ? f : null; } catch (Exception) { return null; } }
+        public static void Choose(string folder) { Directory.CreateDirectory(Path.GetDirectoryName(Saved)); File.WriteAllText(Saved, "InstallFolder=" + folder + "\r\n"); }
+
+        // A folder with the game in it is used as it is. Anywhere else the game gets its own Terminus folder, so its files never land between other things.
+        public static string Inside(string picked)
+        {
+            bool game = File.Exists(Path.Combine(picked, "Wow.exe")) || Directory.Exists(Path.Combine(picked, "Terminus-backup")) || Path.GetFileName(picked.TrimEnd('\\')).Equals("Terminus", StringComparison.OrdinalIgnoreCase);
+            return game ? picked : Path.Combine(picked, "Terminus");
         }
 
         // Null when the folder holds a usable client, otherwise what is wrong with it.
@@ -387,7 +409,7 @@ namespace Terminus
         readonly bool justUpdated;
         string host, website = "", signup = "https://terminus-realm.web.app/account/", discord = "https://discord.gg/t2gubzyHtJ";
         int loginPort, worldPort;
-        readonly string folder = Game.Home();
+        string folder = Game.Chosen() ?? Game.Home();
         bool working;
         Action install;             // set while a big download is waiting for the player's yes
         Feed feed;
@@ -427,6 +449,7 @@ namespace Terminus
             Find<Button>("Quit").Click += delegate { Window.Close(); };
             Find<Border>("DragBar").MouseLeftButtonDown += delegate { Window.DragMove(); };
             Find<Button>("Play").Click += delegate { Play(); };
+            Find<Button>("Change").Click += delegate { PickFolder(); };
 
             ShowFolder();
             CheckServers();
@@ -536,7 +559,7 @@ namespace Terminus
                 if (i != null && !string.IsNullOrEmpty(i.Notes)) { Find<TextBlock>("NotesTitle").Text = "Patch notes"; Find<TextBlock>("NotesText").Text = i.Notes.Trim(); }
                 if (Game.Problem(folder) != null && (need == null || need.Count == 0)) { Offer("Try again", i == null ? null : "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); return; }
                 if (need == null || need.Count == 0) return;
-                Offer(have ? "Update" : "Install", "Terminus needs " + Installer.Size(size) + " of game files. They go into " + folder + ". You can close the launcher and go on later.",
+                Offer(have ? "Update" : "Install", "Terminus needs " + Installer.Size(size) + " of game files. They go into " + folder + ". Press Change folder to put them somewhere else, or if you already have the game. You can close the launcher and go on later.",
                     delegate { Work(delegate { i.Install(need); return i.Extras(); }, delegate { Find<Button>("Play").Content = "Play"; if (Game.Problem(folder) != null) Offer("Try again", "All files are here, but the game cannot start: " + Game.Problem(folder), UpdateGame); }); });
             });
         }
@@ -550,19 +573,40 @@ namespace Terminus
         void Work(Func<string> job, Action done)
         {
             working = true;
-            Find<Button>("Play").IsEnabled = false;
+            Find<Button>("Play").IsEnabled = Find<Button>("Change").IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string result; bool ok = false;
                 try { result = job(); ok = true; }
-                catch (UnauthorizedAccessException) { result = "Windows blocked a change in " + folder + ". Close the game and try again."; }
+                catch (UnauthorizedAccessException) { result = "Windows blocked a change in " + folder + ". Close the game and try again, or choose another folder."; }
                 catch (Exception e) { result = "The game files are not complete. Close the game and press Try again to go on. (" + e.Message + ")"; }
                 Ui(delegate
                 {
-                    working = false; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
+                    working = false; Find<Button>("Change").IsEnabled = true; Find<ProgressBar>("Bar").Visibility = Visibility.Collapsed; ShowFolder(); if (result != "") Say(result);
                     if (ok) done(); else Offer("Try again", null, UpdateGame);
                 });
             });
+        }
+
+        void PickFolder()
+        {
+            var owner = new System.Windows.Forms.NativeWindow(); owner.AssignHandle(new System.Windows.Interop.WindowInteropHelper(Window).Handle);
+            try
+            {
+                using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose where Terminus goes, or the folder that already has the game in it.", SelectedPath = folder })
+                    if (d.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK) UseFolder(d.SelectedPath);
+            }
+            finally { owner.ReleaseHandle(); }
+        }
+
+        // The old folder is left as it is.
+        public void UseFolder(string picked)
+        {
+            if (working) return;
+            folder = Game.Inside(picked);
+            string note = null; try { Game.Choose(folder); } catch (Exception e) { note = "The launcher could not remember this folder: " + e.Message; }
+            bool offline = feed == null && install != null;
+            ShowFolder(); UpdateGame(); if (offline) Connect(); if (note != null) Say(note);
         }
 
         void ShowFolder()
